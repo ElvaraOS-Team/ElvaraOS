@@ -4,7 +4,7 @@ cd "$(dirname "$0")"
 root=$PWD
 mode=${1:---release}
 source ./dependencies.lock
-setup_rev=$SETUP_REV
+
 fetch_component() {
     local url=$1 rev=$2 dest=$3
     [[ $rev =~ ^[0-9a-f]{40}$ ]] || return 1
@@ -15,7 +15,7 @@ fetch_component() {
 }
 case "$mode" in
     --release) output="$root/out" ;;
-    --dev) output="$root/output"; setup_rev=$SETUP_DEV_REV ;;
+    --dev) output="$root/output" ;;
     --ci) output="$root/output" ;;
     *) echo "Usage: bash build.sh [--release|--dev|--ci]" >&2; exit 2 ;;
 esac
@@ -42,7 +42,9 @@ if [[ $mode != --dev || ! -f $installer/ElvaraInstaller || ! -d $installer/custo
         cd "$stage"
         fetch_component https://github.com/ElvaraOS-Team/ElvaraInstaller.git "$INSTALLER_REV" ElvaraInstaller
         cd ElvaraInstaller
-        fetch_component https://github.com/EveGlowLuna/shorin-arch-setup-elvarainstaller "$setup_rev" custom/shorin-arch-setup
+        fetch_component https://github.com/SHORiN-KiWATA/shorin-arch-setup.git "$SETUP_REV" custom/shorin-arch-setup
+        python3 "$root/adapt-shorin.py" custom
+        bash -n custom/shorin-arch-setup/install.sh
         python3 -m venv venv
         source venv/bin/activate
         python3 -m pip install --upgrade pip

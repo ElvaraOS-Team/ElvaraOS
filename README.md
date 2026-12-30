@@ -47,7 +47,7 @@ bash build.sh --release
 
 CI 入口在特权 Arch 容器内以 root 运行，会更新系统并安装依赖。发布请使用 GitHub Actions 的 Build ISO 手动工作流，并从干净的检出目录构建。发布流程要求 output/ 只有一个 ISO。R2 按 SHA256 分目录保存镜像，回读校验通过后才发布。历史镜像不会自动删除，需留意存储用量。
 
-开发模式优先复用 airootfs 内已有的安装器和工具箱。需要重新编译组件时，在 dependencies.lock 更新对应的完整 Git 提交号，并在没有预置组件的检出目录中测试。INSTALLER_REV 对应 dev_custom，SETUP_DEV_REV 对应 dev_pre，SETUP_REV 和 TOOLBOX_REV 对应各自默认分支。锁文件不包含 Arch 软件包、容器和语言包依赖。
+开发模式优先复用 airootfs 内已有的安装器和工具箱。需要重新编译组件时，在 dependencies.lock 更新对应的完整 Git 提交号，并在没有预置组件的检出目录中测试。INSTALLER_REV 对应 dev_custom，SETUP_REV 指向 [Shorin 上游](https://github.com/SHORiN-KiWATA/shorin-arch-setup)，TOOLBOX_REV 对应工具箱默认分支。开发与正式构建使用同一份 Shorin。构建时 adapt-shorin.py 适配临时副本，将交互菜单替换为安装器选择并禁用自动重启。预置安装器不会重新适配。锁文件不包含 Arch 软件包、容器和语言包依赖。
 
 构建使用独立的临时副本。成功后仅替换同名 ISO。mkarchiso 失败时保留日志中标出的 .archiso.* 工作目录，清理前请确认其中没有挂载点。
 
