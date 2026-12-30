@@ -7,3 +7,5 @@ build/
 **/ElvaraInstaller/
 **/ElvaraOSTools
 log.txt
+.elvara.*/
+.archiso.*/

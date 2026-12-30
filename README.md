@@ -16,49 +16,48 @@ ElvaraOS/
 │   ├── etc/           # 系统配置（hostname, systemd, fcitx5, 网络等）
 │   └── root/          # root 用户文件
 ├── efiboot/           # systemd-boot UEFI 启动配置
-├── grub/              # GRUB BIOS 启动配置
+├── grub/              # GRUB 备用配置（当前未启用）
 ├── syslinux/          # Syslinux BIOS 启动配置
 ├── .github/workflows/ # GitHub Actions CI/CD 流水线
 ├── build.sh           # 完整构建脚本（克隆依赖 + mkarchiso）
 ├── build-personal.sh  # 本地构建脚本（用于开发时测试新功能）
 ├── build-workflow.sh  # CI 构建脚本
 ├── profiledef.sh      # archiso 配置文件
-├── packages.x86_64    # 软件包清单（216 个包）
+├── packages.x86_64    # 软件包清单
 ├── pacman.conf        # 构建用 pacman 配置
 └── publish_info.md    # 发布说明
 ```
 
-## 构建要求
+## 构建与检查
 
-- Arch Linux 系统（或 archlinux:latest Docker 容器）
-- `archiso` 包（`mkarchiso` 命令）
-- `dotnet-sdk`（用于构建 ElvaraOSTools）
-- `python`、`git`
-
-## 构建 ISO
-
-### Docker / CI 构建（推荐）
+在 Arch Linux 上安装依赖，确保构建分区有足够的可用空间。
 
 ```bash
-sudo pacman -S archiso
-bash build.sh
+sudo pacman -Syu --needed archiso git python dotnet-sdk sudo
+bash validate.sh
+bash test-build.sh
+bash build.sh --release
 ```
 
-构建产物位于 `./out/` 目录。
+| 用途 | 命令 | 输出目录 |
+|---|---|---|
+| 本地正式构建 | `bash build.sh` 或 `bash build.sh --release` | `out/` |
+| 开发测试 | `bash build-personal.sh` 或 `bash build.sh --dev` | `output/` |
+| CI 专用 | `bash build-workflow.sh` | `output/` |
 
-### 本地构建（开发测试）
+CI 入口在特权 Arch 容器内以 root 运行，会更新系统并安装依赖。发布请使用 GitHub Actions 的 Build ISO 手动工作流，并从干净的检出目录构建。发布流程要求 output/ 只有一个 ISO。R2 按 SHA256 分目录保存镜像，回读校验通过后才发布。历史镜像不会自动删除，需留意存储用量。
 
-```bash
-bash build-personal.sh
-```
+开发模式优先复用 airootfs 内已有的安装器和工具箱。需要重新编译组件时，在 dependencies.lock 更新对应的完整 Git 提交号，并在没有预置组件的检出目录中测试。INSTALLER_REV 对应 dev_custom，SETUP_DEV_REV 对应 dev_pre，SETUP_REV 和 TOOLBOX_REV 对应各自默认分支。锁文件不包含 Arch 软件包、容器和语言包依赖。
 
-构建产物位于 `./output/` 目录。
+构建使用独立的临时副本。成功后仅替换同名 ISO。mkarchiso 失败时保留日志中标出的 .archiso.* 工作目录，清理前请确认其中没有挂载点。
+
+推送和 PR 会运行配置检查和模拟构建。模拟测试使用替代命令验证输出保护和清理逻辑。正式发布前还需在 BIOS 和 UEFI 下分别启动真实 ISO，检查桌面和安装器。
 
 ## 引导方式
 
 | 模式 | 引导程序 |
 |------|----------|
-| BIOS | Syslinux + GRUB（回退） |
+| BIOS | Syslinux |
 | UEFI | systemd-boot |
 
 ## 默认桌面环境
