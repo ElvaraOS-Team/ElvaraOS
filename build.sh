@@ -35,16 +35,23 @@ cp -a airootfs efiboot grub syslinux profiledef.sh packages.x86_64 pacman.conf b
 installer="$profile/airootfs/usr/local/share/ElvaraInstaller"
 tool="$profile/airootfs/usr/local/bin/ElvaraOSTools"
 
-if [[ $mode != --dev || ! -f $installer/ElvaraInstaller || ! -d $installer/custom ]]; then
+if [[ $mode != --dev || -n ${INSTALLER_SRC:-} || ! -f $installer/ElvaraInstaller || ! -d $installer/custom ]]; then
     rm -rf -- "$installer"
     mkdir -p "$installer"
     (
         cd "$stage"
-        fetch_component https://github.com/ElvaraOS-Team/ElvaraInstaller.git "$INSTALLER_REV" ElvaraInstaller
+        if [[ $mode == --dev && -n ${INSTALLER_SRC:-} ]]; then
+            # Use a disposable copy, including the locally checked-out submodules.
+            src=$INSTALLER_SRC
+            [[ $src == /* ]] || src="$root/$src"
+            mkdir ElvaraInstaller
+            tar -C "$src" --exclude=.git --exclude=.venv --exclude=venv --exclude=dist --exclude=build -cf - . |
+                tar -C ElvaraInstaller -xf -
+        else
+            fetch_component https://github.com/ElvaraOS-Team/ElvaraInstaller.git "$INSTALLER_REV" ElvaraInstaller
+            git -C ElvaraInstaller submodule update --init --recursive --depth 1
+        fi
         cd ElvaraInstaller
-        fetch_component https://github.com/SHORiN-KiWATA/shorin-arch-setup.git "$SETUP_REV" custom/shorin-arch-setup
-        python3 "$root/adapt-shorin.py" custom
-        bash -n custom/shorin-arch-setup/install.sh
         python3 -m venv venv
         source venv/bin/activate
         python3 -m pip install --upgrade pip
@@ -52,7 +59,7 @@ if [[ $mode != --dev || ! -f $installer/ElvaraInstaller || ! -d $installer/custo
         chmod +x package.sh
         ./package.sh
         cp -a dist/ElvaraInstaller custom "$installer/"
-        rm -rf -- "$installer/custom/shorin-arch-setup/.git"
+        find "$installer/custom" -name .git -type f -delete
     )
 fi
 
