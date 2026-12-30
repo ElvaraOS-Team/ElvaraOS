@@ -6,6 +6,22 @@ sed -i 's/#ParallelDownloads/ParallelDownloads/' /etc/pacman.conf
 
 sed -i 's/^CheckSpace/#CheckSpace/' /etc/pacman.conf
 
+# Prefer domestic HTTPS mirrors in the Live session. Keep upstream fallback
+# servers and allow choose-mirror.service to override this at boot.
+mirrorlist=/etc/pacman.d/mirrorlist
+{
+    cat <<'MIRRORS'
+Server = https://mirrors.ustc.edu.cn/archlinux/$repo/os/$arch
+Server = https://mirrors.bfsu.edu.cn/archlinux/$repo/os/$arch
+Server = https://mirrors.aliyun.com/archlinux/$repo/os/$arch
+Server = https://mirrors.zju.edu.cn/archlinux/$repo/os/$arch
+Server = https://mirrors.tuna.tsinghua.edu.cn/archlinux/$repo/os/$arch
+MIRRORS
+    cat "$mirrorlist"
+} > "$mirrorlist.live"
+awk '!/^Server = / || !seen[$0]++' "$mirrorlist.live" > "$mirrorlist"
+rm -f "$mirrorlist.live"
+
 pacman-key --init
 pacman-key --populate archlinux
 
