@@ -1,0 +1,8 @@
+* text=auto
+*.sh text eol=lf
+airootfs/usr/local/bin/elvara-fonts text eol=lf
+*.cfg text eol=lf
+*.conf text eol=lf
+*.preset text eol=lf
+dependencies.lock text eol=lf
+packages.x86_64 text eol=lf

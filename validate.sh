@@ -13,4 +13,13 @@ for file in syslinux/syslinux.cfg efiboot/loader/loader.conf efiboot/loader/entr
     [[ -s $file ]] || { echo "缺失或为空: $file" >&2; exit 1; }
 done
 awk 'NF && $1 !~ /^#/ && seen[$1]++ {print "重复软件包:", $1; failed=1} END {exit failed}' packages.x86_64
+# Match the selected Live kernel, preset and every boot menu.
+grep -qx linux-zen packages.x86_64
+grep -qx linux-zen-headers packages.x86_64
+for config in airootfs/etc/mkinitcpio.d/linux-zen.preset efiboot/loader/entries/0[12]-*.conf syslinux/archiso_{sys,pxe}-linux.cfg grub/{grub,loopback}.cfg; do
+    grep -Fq '/vmlinuz-linux-zen' "$config" && grep -Fq '/initramfs-linux-zen.img' "$config" || {
+        echo "Live kernel mismatch: $config" >&2
+        exit 1
+    }
+done
 echo "配置检查通过 v$version"

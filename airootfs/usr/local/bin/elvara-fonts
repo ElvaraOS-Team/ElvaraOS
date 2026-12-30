@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Run as root inside the Live image. --check only reports font availability.
+set -eu
+export LANG=zh_CN.UTF-8 LC_ALL=zh_CN.UTF-8
+if [[ ${1:-} == --boot ]]; then
+    if bash "$0" --check; then
+        exit 0
+    fi
+    echo "Rebuilding Live font cache before login" >&2
+    fc-cache -f
+    exec bash "$0" --check
+fi
+
+if [[ ${1:-} != --check ]]; then
+    [[ $EUID == 0 ]] || { echo 'Run with sudo in the ElvaraOS Live session.' >&2; exit 1; }
+    id liveuser >/dev/null || { echo 'Live user is missing' >&2; exit 1; }
+    install -d /etc/fonts/conf.d
+    cat > /etc/fonts/conf.d/64-elvara-cjk.conf <<'XML'
+<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+<fontconfig>
+  <alias binding="strong">
+    <family>sans-serif</family>
+    <prefer><family>Noto Sans CJK SC</family><family>Source Han Sans CN</family></prefer>
+  </alias>
+  <alias binding="strong">
+    <family>serif</family>
+    <prefer><family>Noto Serif CJK SC</family><family>Noto Sans CJK SC</family></prefer>
+  </alias>
+  <alias binding="strong">
+    <family>monospace</family>
+    <prefer><family>Noto Sans Mono CJK SC</family><family>Noto Sans CJK SC</family></prefer>
+  </alias>
+</fontconfig>
+XML
+    fc-cache -f
+fi
+
+failed=0
+for user in root liveuser; do
+    echo "Font check: $user"
+    cmd=()
+    if [[ $user != "$(id -un)" ]]; then
+        cmd=(runuser -u "$user" --)
+    fi
+    for family in sans-serif serif monospace; do
+        "${cmd[@]}" fc-match -f '%{family}: %{file}\n' "$family:lang=zh-cn"
+    done
+    # Require a readable font covering 中 文 安 装, not just an installed package.
+    files=$("${cmd[@]}" fc-list -f '%{file}\n' ':charset=4e2d 6587 5b89 88c5')
+    found=0
+    while IFS= read -r file; do
+        if [[ -n $file ]] && "${cmd[@]}" test -r "$file"; then
+            echo "CJK glyphs OK: $file"
+            found=1
+            break
+        fi
+    done <<< "$files"
+    if (( ! found )); then
+        echo "No readable Chinese font for $user" >&2
+        failed=1
+    fi
+done
+exit "$failed"

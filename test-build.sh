@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+export ELVARA_ARCH_MIRRORS=system
 cd "$(dirname "$0")"
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT

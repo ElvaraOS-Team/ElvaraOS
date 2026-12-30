@@ -5,12 +5,30 @@ root=$PWD
 mode=${1:---release}
 source ./dependencies.lock
 
+# Optional replacement for https://github.com/ only during Git downloads.
+git_download() {
+    local base=${ELVARA_GITHUB_BASE:-} attempt
+    local -a opts=()
+    if [[ -n $base ]]; then
+        [[ $base == https://* && $base != *@* && $base != *[[:space:]]* ]] || {
+            echo 'Use an HTTPS GitHub mirror base without credentials' >&2
+            return 2
+        }
+        opts+=(-c "url.${base%/}/.insteadOf=https://github.com/")
+    fi
+    for attempt in 1 2 3; do
+        if git "${opts[@]}" "$@"; then return 0; fi
+        if (( attempt < 3 )); then sleep "$((attempt * 3))"; fi
+    done
+    return 1
+}
+
 fetch_component() {
     local url=$1 rev=$2 dest=$3
     [[ $rev =~ ^[0-9a-f]{40}$ ]] || return 1
     git init -q "$dest"
     git -C "$dest" remote add origin "$url"
-    git -C "$dest" fetch --depth=1 origin "$rev"
+    git_download -C "$dest" fetch --depth=1 origin "$rev"
     git -C "$dest" checkout -q --detach "$rev"
 }
 case "$mode" in
@@ -32,6 +50,61 @@ trap 'rm -rf -- "$stage"' EXIT
 profile="$stage/profile"
 mkdir "$profile"
 cp -a airootfs efiboot grub syslinux profiledef.sh packages.x86_64 pacman.conf bootstrap_packages "$profile/"
+# Only rewrite the disposable profile. Keep CI and development defaults unchanged.
+configure_arch_mirrors() {
+    local policy=${ELVARA_ARCH_MIRRORS:-} server repo
+    if [[ -z $policy ]]; then
+        policy=system
+        if [[ $mode == --release ]]; then policy=cn; fi
+    fi
+    case "$policy" in
+        system) return 0 ;;
+        cn|slow) ;;
+        *) echo 'ELVARA_ARCH_MIRRORS must be cn, slow or system' >&2; return 2 ;;
+    esac
+    local -a servers=(
+        https://mirrors.ustc.edu.cn/archlinux
+        https://mirrors.tuna.tsinghua.edu.cn/archlinux
+        https://mirrors.bfsu.edu.cn/archlinux
+        https://mirrors.aliyun.com/archlinux
+        https://mirrors.zju.edu.cn/archlinux
+    )
+    local list="$stage/mirrors" config="$profile/pacman.conf"
+    local -a probe_opts=(--connect-timeout 6 --max-time 15)
+    if [[ $policy == slow ]]; then
+        probe_opts=(--connect-timeout 15 --max-time 30 --retry 1 --retry-delay 2)
+    fi
+    : > "$list"
+    for server in "${servers[@]}"; do
+        echo "Checking Arch mirror: $server"
+        for repo in core extra; do
+            curl -fsSL "${probe_opts[@]}" --range 0-31 \
+                -o "$stage/probe" "$server/$repo/os/x86_64/$repo.db" &&
+                [[ $(od -An -tx1 -N2 "$stage/probe" | tr -d ' ') == 1f8b ]] || continue 2
+        done
+        printf 'Server = %s/$repo/os/$arch\n' "$server" >> "$list"
+    done
+    if [[ ! -s $list ]]; then
+        echo "No reachable Arch mirrors. Try ELVARA_ARCH_MIRRORS=system bash build.sh --release" >&2
+        return 1
+    fi
+    cat "$list"
+    awk -v slow="$policy" '
+        NR==FNR { mirrors = mirrors $0 ORS; next }
+        /^Include *= *\/etc\/pacman.d\/mirrorlist/ { printf "%s", mirrors; count++; next }
+        /^ParallelDownloads *=/ {
+            if (slow == "slow") {
+                print "ParallelDownloads = 1"
+                print "XferCommand = /usr/bin/curl -fL --connect-timeout 20 --speed-limit 1 --speed-time 90 --retry 2 --retry-delay 3 -o %o %u"
+            } else print "ParallelDownloads = 2"
+            next
+        }
+        {print}
+        END {if (count != 2) exit 1}
+    ' "$list" "$config" > "$stage/pacman.cn"
+    mv "$stage/pacman.cn" "$config"
+}
+configure_arch_mirrors
 installer="$profile/airootfs/usr/local/share/ElvaraInstaller"
 tool="$profile/airootfs/usr/local/bin/ElvaraOSTools"
 
@@ -49,13 +122,23 @@ if [[ $mode != --dev || -n ${INSTALLER_SRC:-} || ! -f $installer/ElvaraInstaller
                 tar -C ElvaraInstaller -xf -
         else
             fetch_component https://github.com/ElvaraOS-Team/ElvaraInstaller.git "$INSTALLER_REV" ElvaraInstaller
-            git -C ElvaraInstaller submodule update --init --recursive --depth 1
+            git_download -C ElvaraInstaller submodule update --init --recursive --depth 1
         fi
         cd ElvaraInstaller
-        python3 -m venv venv
-        source venv/bin/activate
-        python3 -m pip install --upgrade pip
-        python3 -m pip install -r requirements.txt
+        if [[ -f test_shorin.py ]]; then
+            python3 -B -m unittest -v test_shorin
+        fi
+        # The installer owns .venv. Scope pip settings to this build subshell.
+        if [[ -n ${ELVARA_PIP_INDEX_URL:-} ]]; then
+            export PIP_INDEX_URL="$ELVARA_PIP_INDEX_URL"
+            echo "pip: using custom index"
+        elif [[ $mode != --ci ]]; then
+            export PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple/
+            echo "pip: using Tsinghua TUNA mirror"
+        fi
+        export PIP_DISABLE_PIP_VERSION_CHECK=1
+        export PIP_DEFAULT_TIMEOUT="${PIP_DEFAULT_TIMEOUT:-30}"
+        export PIP_RETRIES="${PIP_RETRIES:-2}"
         chmod +x package.sh
         ./package.sh
         cp -a dist/ElvaraInstaller custom "$installer/"

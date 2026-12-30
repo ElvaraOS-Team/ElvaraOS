@@ -25,11 +25,6 @@ systemctl disable iwd.service 2>/dev/null || true
 
 systemctl enable systemd-resolved.service 2>/dev/null || true # # 让 NetworkManager 通过 systemd-resolved 处理 DNS
 
-# 创建 go 缓存目录
-mkdir -p /build/go-cache
-chmod 777 /build/go-cache
-
-
 groupadd -r autologin 2>/dev/null || true
 if ! id "liveuser" >/dev/null 2>&1;
 then
@@ -45,17 +40,20 @@ echo "liveuser ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/liveuser
 
 
 
-# 安装 yay
-cd /tmp
-git clone https://aur.archlinux.org/yay.git
-chown -R nobody:nobody yay
-cd yay
-# 构建
-sudo -u nobody env GOPROXY=https://goproxy.cn,direct GOCACHE=/build/go-cache GOPATH=/build/go-cache makepkg --noconfirm
-# 安装（用 root，不需要密码）
-pacman -U --noconfirm yay-*.pkg.tar.zst
-cd ..
-rm -rf yay
+# Live-only convenience. Target installs get yay from archlinuxcn.
+build_live_yay() (
+    tmp=$(mktemp -d) || exit 1
+    trap 'rm -rf -- "$tmp"' EXIT
+    chown nobody:nobody "$tmp" || exit 1
+    cd "$tmp" || exit 1
+    sudo -u nobody env HOME="$tmp" GIT_TERMINAL_PROMPT=0 timeout 120 git clone --depth=1 https://aur.archlinux.org/yay.git || exit 1
+    cd yay || exit 1
+    sudo -u nobody env HOME="$tmp" GOPROXY=https://goproxy.cn,direct timeout 900 makepkg --noconfirm || exit 1
+    pacman -U --noconfirm yay-*.pkg.tar.zst
+)
+if ! build_live_yay; then
+    echo "WARNING: Live yay unavailable. Continuing ISO build." >&2
+fi
 
 mkdir -p /etc/sddm.conf.d
 cat > /etc/sddm.conf.d/autologin.conf <<'EOF'
@@ -88,10 +86,14 @@ cp /usr/share/pixmaps/elvara.svg /usr/share/pixmaps/archlinux-logo.svg
 cp /usr/share/pixmaps/elvara-logo-text.svg /usr/share/pixmaps/archlinux-logo-text.svg
 cp /usr/share/pixmaps/elvara-logo-text-dark.svg /usr/share/pixmaps/archlinux-logo-text-dark.svg
 
-chmod +x /home/liveuser/桌面/elvara-installer.desktop
-chmod +x /home/liveuser/Desktop/elvara-installer.desktop
+# Generate both localized launchers from the same template.
+for desktop in Desktop 桌面; do
+    install -Dm755 /etc/skel/Desktop/elvara-installer.desktop "/home/liveuser/$desktop/elvara-installer.desktop"
+done
 
 chmod 755 /home/liveuser
 
-chown -R liveuser:liveuser /home/liveuser
+chown -R "liveuser:$(id -gn liveuser)" /home/liveuser
+chmod 755 /usr/local/bin/elvara-fonts
+bash /usr/local/bin/elvara-fonts
 exit 0
